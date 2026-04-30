@@ -707,15 +707,6 @@ public abstract class AbstractEngineNewPayload extends ExecutionEngineJsonRpcMet
       throw new IllegalArgumentException(
           "Inclusion list transactions must have even number of hex characters");
     }
-    final int totalBytes = totalHexChars / 2;
-    if (totalBytes > InclusionListConfiguration.MAX_BYTES_PER_INCLUSION_LIST) {
-      throw new IllegalArgumentException(
-          "Inclusion list exceeds MAX_BYTES_PER_INCLUSION_LIST: "
-              + totalBytes
-              + " > "
-              + InclusionListConfiguration.MAX_BYTES_PER_INCLUSION_LIST);
-    }
-
     // we can now check the inclusion of the all txs without decoding, since we have already
     // decoded the payload txs, so if they match we are sure they are valid too
     final boolean allPresent =

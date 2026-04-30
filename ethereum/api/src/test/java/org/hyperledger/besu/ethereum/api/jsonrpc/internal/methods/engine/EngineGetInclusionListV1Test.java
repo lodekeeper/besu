@@ -39,6 +39,8 @@ import org.hyperledger.besu.ethereum.chain.MutableBlockchain;
 import org.hyperledger.besu.ethereum.core.BlockHeader;
 import org.hyperledger.besu.ethereum.core.Transaction;
 import org.hyperledger.besu.ethereum.core.TransactionTestFixture;
+import org.hyperledger.besu.ethereum.core.encoding.EncodingContext;
+import org.hyperledger.besu.ethereum.core.encoding.TransactionEncoder;
 import org.hyperledger.besu.ethereum.eth.transactions.PendingTransaction;
 import org.hyperledger.besu.ethereum.eth.transactions.TransactionPool;
 import org.hyperledger.besu.ethereum.eth.transactions.inclusionlist.DefaultInclusionListSelector;
@@ -128,7 +130,7 @@ public class EngineGetInclusionListV1Test {
 
   @Test
   public void shouldReturnEmptyListWhenNoTransactionsInPool() {
-    when(transactionPool.getPendingTransactions()).thenReturn(List.of());
+    when(transactionPool.getInclusionListPendingTransactions(parentBlockHeader)).thenReturn(List.of());
 
     final JsonRpcResponse response = resp(KNOWN_PARENT_HASH);
     assertThat(response.getType()).isEqualTo(RpcResponseType.SUCCESS);
@@ -148,7 +150,7 @@ public class EngineGetInclusionListV1Test {
 
     @SuppressWarnings("unchecked")
     final Collection<PendingTransaction> pendingTxs = List.of(pt1, pt2);
-    when(transactionPool.getPendingTransactions()).thenReturn(pendingTxs);
+    when(transactionPool.getInclusionListPendingTransactions(parentBlockHeader)).thenReturn(List.copyOf(pendingTxs));
 
     final JsonRpcResponse response = resp(KNOWN_PARENT_HASH);
     assertThat(response.getType()).isEqualTo(RpcResponseType.SUCCESS);
@@ -169,7 +171,7 @@ public class EngineGetInclusionListV1Test {
     final PendingTransaction pt =
         PendingTransaction.newPendingTransaction(legacyTx, false, false, (byte) 0);
 
-    when(transactionPool.getPendingTransactions()).thenReturn(List.of(pt));
+    when(transactionPool.getInclusionListPendingTransactions(parentBlockHeader)).thenReturn(List.of(pt));
 
     final JsonRpcResponse response = resp(KNOWN_PARENT_HASH);
     assertThat(response.getType()).isEqualTo(RpcResponseType.SUCCESS);
@@ -184,7 +186,7 @@ public class EngineGetInclusionListV1Test {
     final PendingTransaction pt =
         PendingTransaction.newPendingTransaction(tx, false, false, (byte) 0);
 
-    when(transactionPool.getPendingTransactions()).thenReturn(List.of(pt));
+    when(transactionPool.getInclusionListPendingTransactions(parentBlockHeader)).thenReturn(List.of(pt));
 
     final JsonRpcResponse response = resp(KNOWN_PARENT_HASH);
     assertThat(response.getType()).isEqualTo(RpcResponseType.SUCCESS);
@@ -194,12 +196,31 @@ public class EngineGetInclusionListV1Test {
   }
 
   @Test
+  public void shouldReturnTypedTransactionsAsOpaqueBytes() {
+    final Transaction tx = createEip1559Transaction(0, Wei.of(100), Wei.of(7));
+    final PendingTransaction pt =
+        PendingTransaction.newPendingTransaction(tx, false, false, (byte) 0);
+
+    when(transactionPool.getInclusionListPendingTransactions(parentBlockHeader)).thenReturn(List.of(pt));
+
+    final JsonRpcResponse response = resp(KNOWN_PARENT_HASH);
+    assertThat(response.getType()).isEqualTo(RpcResponseType.SUCCESS);
+
+    final List<String> result = fromSuccessResp(response);
+    assertThat(result).hasSize(1);
+    assertThat(result.getFirst())
+        .isEqualTo(TransactionEncoder.encodeOpaqueBytes(tx, EncodingContext.BLOCK_BODY).toHexString())
+        .startsWith("0x02")
+        .isNotEqualTo(tx.encoded().toHexString());
+  }
+
+  @Test
   public void shouldIncrementTransactionsGeneratedMetric() {
     final Transaction tx1 = createLegacyTransaction(0, Wei.of(100));
     final PendingTransaction pt1 =
         PendingTransaction.newPendingTransaction(tx1, false, false, (byte) 0);
 
-    when(transactionPool.getPendingTransactions()).thenReturn(List.of(pt1));
+    when(transactionPool.getInclusionListPendingTransactions(parentBlockHeader)).thenReturn(List.of(pt1));
 
     resp(KNOWN_PARENT_HASH);
 
@@ -213,7 +234,7 @@ public class EngineGetInclusionListV1Test {
     final PendingTransaction pt1 =
         PendingTransaction.newPendingTransaction(tx1, false, false, (byte) 0);
 
-    when(transactionPool.getPendingTransactions()).thenReturn(List.of(pt1));
+    when(transactionPool.getInclusionListPendingTransactions(parentBlockHeader)).thenReturn(List.of(pt1));
 
     resp(KNOWN_PARENT_HASH);
 
@@ -227,7 +248,7 @@ public class EngineGetInclusionListV1Test {
     final PendingTransaction pt1 =
         PendingTransaction.newPendingTransaction(tx1, false, false, (byte) 0);
 
-    when(transactionPool.getPendingTransactions()).thenReturn(List.of(pt1));
+    when(transactionPool.getInclusionListPendingTransactions(parentBlockHeader)).thenReturn(List.of(pt1));
 
     resp(KNOWN_PARENT_HASH);
 
@@ -251,6 +272,18 @@ public class EngineGetInclusionListV1Test {
         .chainId(Optional.of(BigInteger.valueOf(42)))
         .nonce(nonce)
         .gasPrice(gasPrice)
+        .gasLimit(21000)
+        .createTransaction(KEYS1);
+  }
+
+  private Transaction createEip1559Transaction(final long nonce, final Wei maxPriorityFeePerGas, final Wei maxFeePerGas) {
+    return new TransactionTestFixture()
+        .to(Optional.of(Address.ZERO))
+        .type(TransactionType.EIP1559)
+        .chainId(Optional.of(BigInteger.valueOf(42)))
+        .nonce(nonce)
+        .maxPriorityFeePerGas(Optional.of(maxPriorityFeePerGas))
+        .maxFeePerGas(Optional.of(maxFeePerGas))
         .gasLimit(21000)
         .createTransaction(KEYS1);
   }
