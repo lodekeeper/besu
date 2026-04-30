@@ -15,6 +15,8 @@
 package org.hyperledger.besu.ethereum.api.jsonrpc.methods;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.AMSTERDAM;
+import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.BOGOTA;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -29,8 +31,6 @@ import org.hyperledger.besu.ethereum.eth.transactions.TransactionPool;
 import org.hyperledger.besu.ethereum.mainnet.ProtocolSchedule;
 import org.hyperledger.besu.plugin.services.MetricsSystem;
 
-import java.util.Arrays;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -38,19 +38,48 @@ import io.vertx.core.Vertx;
 import org.junit.jupiter.api.Test;
 
 class ExecutionEngineJsonRpcMethodsTest {
-  /**
-   * Ensures that all methods returned by create() are valid and declared "engine_" methods. This
-   * protects against accidental omissions from the RpcMethod enum, which is used by
-   * engine_exchangeCapabilities
-   */
+
   @Test
-  void testGetSupportedMethods() {
-    MiningCoordinator miningCoordinator = mock(MergeMiningCoordinator.class);
+  void shouldNotRegisterBogotaMethodsWhenBogotaIsNotScheduled() {
+    final Map<String, JsonRpcMethod> engineMethods =
+        createEngineMethods(Optional.of(0L), Optional.empty());
+
+    assertThat(engineMethods)
+        .containsKeys(
+            RpcMethod.ENGINE_EXCHANGE_CAPABILITIES.getMethodName(),
+            RpcMethod.ENGINE_PREPARE_PAYLOAD_DEBUG.getMethodName(),
+            RpcMethod.ENGINE_GET_PAYLOAD_V6.getMethodName(),
+            RpcMethod.ENGINE_NEW_PAYLOAD_V5.getMethodName(),
+            RpcMethod.ENGINE_FORKCHOICE_UPDATED_V4.getMethodName())
+        .doesNotContainKeys(
+            RpcMethod.ENGINE_FORKCHOICE_UPDATED_V5.getMethodName(),
+            RpcMethod.ENGINE_NEW_PAYLOAD_V6.getMethodName(),
+            RpcMethod.ENGINE_GET_INCLUSION_LIST_V1.getMethodName());
+  }
+
+  @Test
+  void shouldRegisterBogotaMethodsWhenBogotaIsScheduled() {
+    final Map<String, JsonRpcMethod> engineMethods =
+        createEngineMethods(Optional.of(0L), Optional.of(1L));
+
+    assertThat(engineMethods)
+        .containsKeys(
+            RpcMethod.ENGINE_FORKCHOICE_UPDATED_V5.getMethodName(),
+            RpcMethod.ENGINE_NEW_PAYLOAD_V6.getMethodName(),
+            RpcMethod.ENGINE_GET_INCLUSION_LIST_V1.getMethodName());
+  }
+
+  private Map<String, JsonRpcMethod> createEngineMethods(
+      final Optional<Long> amsterdamMilestone, final Optional<Long> bogotaMilestone) {
+    final MiningCoordinator miningCoordinator = mock(MergeMiningCoordinator.class);
     when(miningCoordinator.isCompatibleWithEngineApi()).thenReturn(true);
-    ProtocolSchedule protocolSchedule = mock(ProtocolSchedule.class);
-    when(protocolSchedule.milestoneFor(any())).thenReturn(Optional.of(0L));
-    ExecutionEngineJsonRpcMethods methods =
-        new ExecutionEngineJsonRpcMethods(
+
+    final ProtocolSchedule protocolSchedule = mock(ProtocolSchedule.class);
+    when(protocolSchedule.milestoneFor(any())).thenReturn(Optional.empty());
+    when(protocolSchedule.milestoneFor(AMSTERDAM)).thenReturn(amsterdamMilestone);
+    when(protocolSchedule.milestoneFor(BOGOTA)).thenReturn(bogotaMilestone);
+
+    return new ExecutionEngineJsonRpcMethods(
             miningCoordinator,
             protocolSchedule,
             mock(ProtocolContext.class),
@@ -59,29 +88,7 @@ class ExecutionEngineJsonRpcMethodsTest {
             "testClient",
             "testCommit",
             mock(TransactionPool.class),
-            mock(MetricsSystem.class));
-
-    Map<String, JsonRpcMethod> engineMethods = methods.create();
-    List<String> expectedMethodNames =
-        Arrays.stream(RpcMethod.values())
-            .map(RpcMethod::getMethodName)
-            .filter(name -> name.startsWith("engine_"))
-            .toList();
-
-    // All expected method names should be present in the result
-    for (String expectedMethod : expectedMethodNames) {
-      assertThat(engineMethods)
-          .as("Method '%s' should be present in engine methods", expectedMethod)
-          .containsKey(expectedMethod);
-    }
-
-    // All keys in the map starting with "engine_" must be valid method names
-    for (String actualMethod : engineMethods.keySet()) {
-      if (actualMethod.startsWith("engine_")) {
-        assertThat(expectedMethodNames)
-            .as("Unexpected engine method: '%s'", actualMethod)
-            .contains(actualMethod);
-      }
-    }
+            mock(MetricsSystem.class))
+        .create();
   }
 }

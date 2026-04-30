@@ -17,6 +17,7 @@ package org.hyperledger.besu.ethereum.api.jsonrpc.internal.methods.engine;
 import static java.util.Collections.emptyList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.AMSTERDAM;
+import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.BOGOTA;
 import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.CANCUN;
 import static org.hyperledger.besu.ethereum.api.jsonrpc.internal.methods.ExecutionEngineJsonRpcMethod.EngineStatus.INVALID;
 import static org.hyperledger.besu.ethereum.api.jsonrpc.internal.methods.ExecutionEngineJsonRpcMethod.EngineStatus.SYNCING;
@@ -40,6 +41,7 @@ import org.hyperledger.besu.datatypes.Wei;
 import org.hyperledger.besu.ethereum.ProtocolContext;
 import org.hyperledger.besu.ethereum.api.jsonrpc.internal.JsonRpcRequest;
 import org.hyperledger.besu.ethereum.api.jsonrpc.internal.JsonRpcRequestContext;
+import org.hyperledger.besu.ethereum.api.jsonrpc.internal.methods.ExecutionEngineJsonRpcMethod;
 import org.hyperledger.besu.ethereum.api.jsonrpc.internal.methods.ExecutionEngineJsonRpcMethod.EngineStatus;
 import org.hyperledger.besu.ethereum.api.jsonrpc.internal.parameters.EngineForkchoiceUpdatedParameter;
 import org.hyperledger.besu.ethereum.api.jsonrpc.internal.parameters.EnginePayloadAttributesParameter;
@@ -77,7 +79,7 @@ public abstract class AbstractEngineForkchoiceUpdatedTest {
 
   @FunctionalInterface
   interface MethodFactory {
-    AbstractEngineForkchoiceUpdated create(
+    ExecutionEngineJsonRpcMethod create(
         final Vertx vertx,
         final ProtocolSchedule protocolSchedule,
         final ProtocolContext protocolContext,
@@ -86,7 +88,7 @@ public abstract class AbstractEngineForkchoiceUpdatedTest {
   }
 
   private final MethodFactory methodFactory;
-  protected AbstractEngineForkchoiceUpdated method;
+  protected ExecutionEngineJsonRpcMethod method;
 
   public AbstractEngineForkchoiceUpdatedTest(final MethodFactory methodFactory) {
     this.methodFactory = methodFactory;
@@ -124,6 +126,7 @@ public abstract class AbstractEngineForkchoiceUpdatedTest {
     when(protocolSchedule.getForNextBlockHeader(any(), anyLong())).thenReturn(protocolSpec);
     when(protocolSchedule.milestoneFor(CANCUN)).thenReturn(Optional.of(CANCUN_MILESTONE));
     when(protocolSchedule.milestoneFor(AMSTERDAM)).thenReturn(Optional.of(AMSTERDAM_MILESTONE));
+    when(protocolSchedule.milestoneFor(BOGOTA)).thenReturn(Optional.empty());
     this.method =
         methodFactory.create(
             vertx, protocolSchedule, protocolContext, mergeCoordinator, engineCallListener);
@@ -200,7 +203,7 @@ public abstract class AbstractEngineForkchoiceUpdatedTest {
     when(mergeContext.isSyncing()).thenReturn(false);
     when(mergeCoordinator.getOrSyncHeadByHash(mockHeader.getHash(), parent.getHash()))
         .thenReturn(Optional.of(mockHeader));
-    when(mergeCoordinator.updateForkChoice(mockHeader, parent.getHash(), parent.getHash()))
+    when(mergeCoordinator.updateForkChoiceWithoutLegacySkip(mockHeader, parent.getHash(), parent.getHash()))
         .thenReturn(
             ForkchoiceResult.withFailure(
                 ForkchoiceResult.Status.INVALID,
@@ -428,7 +431,7 @@ public abstract class AbstractEngineForkchoiceUpdatedTest {
         .thenReturn(Optional.of(mockHeader));
 
     var ignoreOldHeadUpdateRes = ForkchoiceResult.withIgnoreUpdateToOldHead(mockHeader);
-    when(mergeCoordinator.updateForkChoice(any(), any(), any())).thenReturn(ignoreOldHeadUpdateRes);
+    when(mergeCoordinator.updateForkChoiceWithoutLegacySkip(any(), any(), any())).thenReturn(ignoreOldHeadUpdateRes);
 
     var payloadParams = createPayloadParams(defaultPayloadTimestamp(), null);
 
@@ -703,7 +706,7 @@ public abstract class AbstractEngineForkchoiceUpdatedTest {
       final Optional<Hash> maybeLatestValidHash) {
 
     // result from mergeCoordinator has no new finalized, new head:
-    when(mergeCoordinator.updateForkChoice(
+    when(mergeCoordinator.updateForkChoiceWithoutLegacySkip(
             any(BlockHeader.class), any(Hash.class), any(Hash.class)))
         .thenReturn(forkchoiceResult);
     var resp = resp(fcuParam, payloadParam);

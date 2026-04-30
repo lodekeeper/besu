@@ -144,7 +144,11 @@ public class ExecutionEngineJsonRpcMethods extends ApiGroupJsonRpcMethods {
   protected Map<String, JsonRpcMethod> create() {
     final EngineQosTimer engineQosTimer = new EngineQosTimer(consensusEngineServer);
     if (mergeCoordinator.isPresent()) {
-      List<JsonRpcMethod> executionEngineApisSupported = new ArrayList<>();
+      final List<JsonRpcMethod> executionEngineApisSupported = new ArrayList<>();
+      // Holder for capability names so EngineExchangeCapabilities can advertise only the
+      // methods that are actually enabled. Populated below before being returned.
+      final List<String> enabledCapabilityNames = new ArrayList<>();
+
       executionEngineApisSupported.addAll(
           Arrays.asList(
               new EngineGetPayloadV1(
@@ -209,7 +213,7 @@ public class ExecutionEngineJsonRpcMethods extends ApiGroupJsonRpcMethods {
               new EngineGetPayloadBodiesByRangeV1(
                   consensusEngineServer, protocolContext, blockResultFactory, engineQosTimer),
               new EngineExchangeCapabilities(
-                  consensusEngineServer, protocolContext, engineQosTimer),
+                  consensusEngineServer, protocolContext, engineQosTimer, () -> enabledCapabilityNames),
               new EnginePreparePayloadDebug(
                   consensusEngineServer, protocolContext, engineQosTimer, mergeCoordinator.get()),
               new EngineGetClientVersionV1(
@@ -304,6 +308,18 @@ public class ExecutionEngineJsonRpcMethods extends ApiGroupJsonRpcMethods {
                 engineQosTimer,
                 metricsSystem));
         executionEngineApisSupported.add(
+            new EngineForkchoiceUpdatedV4(
+                consensusEngineServer,
+                protocolSchedule,
+                protocolContext,
+                mergeCoordinator.get(),
+                engineQosTimer));
+      }
+
+      // Bogota / EIP-7805 (FOCIL): inclusion list aware engine methods are advertised
+      // together so a CL only sees them when the chain has BOGOTA scheduled.
+      if (protocolSchedule.milestoneFor(BOGOTA).isPresent()) {
+        executionEngineApisSupported.add(
             new EngineNewPayloadV6(
                 consensusEngineServer,
                 protocolSchedule,
@@ -313,7 +329,7 @@ public class ExecutionEngineJsonRpcMethods extends ApiGroupJsonRpcMethods {
                 engineQosTimer,
                 metricsSystem));
         executionEngineApisSupported.add(
-            new EngineForkchoiceUpdatedV4(
+            new EngineForkchoiceUpdatedV5(
                 consensusEngineServer,
                 protocolSchedule,
                 protocolContext,
@@ -329,15 +345,9 @@ public class ExecutionEngineJsonRpcMethods extends ApiGroupJsonRpcMethods {
                 inclusionListSelector));
       }
 
-      if (protocolSchedule.milestoneFor(BOGOTA).isPresent()) {
-        executionEngineApisSupported.add(
-            new EngineForkchoiceUpdatedV5(
-                consensusEngineServer,
-                protocolSchedule,
-                protocolContext,
-                mergeCoordinator.get(),
-                engineQosTimer));
-      }
+      executionEngineApisSupported.stream()
+          .map(JsonRpcMethod::getName)
+          .forEach(enabledCapabilityNames::add);
 
       return mapOf(executionEngineApisSupported);
     } else {

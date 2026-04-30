@@ -89,10 +89,6 @@ public class EngineNewPayloadV6 extends AbstractEngineNewPayload {
     } else if (payloadParameter.getSlotNumber() == null) {
       return ValidationResult.invalid(
           RpcErrorType.INVALID_SLOT_NUMBER_PARAMS, "Missing slot number field");
-    } else if (maybeInclusionListTransactions.isEmpty()) {
-      return ValidationResult.invalid(
-          RpcErrorType.INVALID_INCLUSION_LIST_TRANSACTIONS_PARAMS,
-          "Missing inclusion list transactions field");
     }
     return ValidationResult.valid();
   }
