@@ -61,7 +61,14 @@ public class EnginePayloadAttributesParameter {
 
     final List<Bytes> txBytes = new ArrayList<>(hexTransactions.size());
     for (final String hexTransaction : hexTransactions) {
-      txBytes.add(Bytes.fromHexString(hexTransaction));
+      if (hexTransaction == null || hexTransaction.isEmpty()) {
+        throw new IllegalArgumentException("Inclusion list transaction cannot be null or empty");
+      }
+      try {
+        txBytes.add(Bytes.fromHexString(hexTransaction));
+      } catch (final IllegalArgumentException e) {
+        throw new IllegalArgumentException("Invalid inclusion list transaction format", e);
+      }
     }
     return txBytes;
   }

@@ -229,7 +229,7 @@ public class EngineGetInclusionListV1Test {
   }
 
   @Test
-  public void shouldIncrementBytesGeneratedMetric() {
+  public void shouldIncrementTransactionsGeneratedMetricCounter() {
     final Transaction tx1 = createLegacyTransaction(0, Wei.of(100));
     final PendingTransaction pt1 =
         PendingTransaction.newPendingTransaction(tx1, false, false, (byte) 0);
@@ -238,8 +238,8 @@ public class EngineGetInclusionListV1Test {
 
     resp(KNOWN_PARENT_HASH);
 
-    assertThat(metricsSystem.getCounterValue("engine_inclusion_list_bytes_generated"))
-        .isGreaterThan(0);
+    assertThat(metricsSystem.getCounterValue("engine_inclusion_list_transactions_generated"))
+        .isEqualTo(1);
   }
 
   @Test
