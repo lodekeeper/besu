@@ -14,6 +14,15 @@
  */
 package org.hyperledger.besu.ethereum.blockcreation;
 
+import static org.mockito.ArgumentMatchers.eq;
+import org.hyperledger.besu.ethereum.BlockProcessingOutputs;
+import org.hyperledger.besu.ethereum.BlockProcessingResult;
+import org.hyperledger.besu.ethereum.eth.transactions.inclusionlist.InclusionListValidationResult;
+import org.hyperledger.besu.ethereum.eth.transactions.inclusionlist.InclusionListValidator;
+import org.hyperledger.besu.ethereum.mainnet.TransactionValidationParams;
+import org.hyperledger.besu.ethereum.mainnet.TransactionValidator;
+import org.hyperledger.besu.ethereum.transaction.TransactionInvalidReason;
+import java.util.stream.Collectors;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -45,6 +54,7 @@ import org.hyperledger.besu.ethereum.chain.MutableBlockchain;
 import org.hyperledger.besu.ethereum.core.AddressHelpers;
 import org.hyperledger.besu.ethereum.core.Block;
 import org.hyperledger.besu.ethereum.core.BlockHeaderBuilder;
+import org.hyperledger.besu.ethereum.core.BlockHeaderTestFixture;
 import org.hyperledger.besu.ethereum.core.Difficulty;
 import org.hyperledger.besu.ethereum.core.ImmutableMiningConfiguration;
 import org.hyperledger.besu.ethereum.core.ImmutableMiningConfiguration.MutableInitValues;
@@ -263,6 +273,28 @@ class AmsterdamBalBlockTransactionSelectorTest {
       final TransactionSelectionService transactionSelectionService,
       final ProtocolSchedule schedule,
       final Optional<BlockAccessList.BlockAccessListBuilder> maybeBalBuilder) {
+    return createBlockSelector(
+        miningConfiguration,
+        transactionProcessor,
+        blockHeader,
+        miningBeneficiary,
+        blobGasPrice,
+        transactionSelectionService,
+        schedule,
+        maybeBalBuilder,
+        List.of());
+  }
+
+  private BlockTransactionSelector createBlockSelector(
+      final MiningConfiguration miningConfiguration,
+      final MainnetTransactionProcessor transactionProcessor,
+      final ProcessableBlockHeader blockHeader,
+      final Address miningBeneficiary,
+      final Wei blobGasPrice,
+      final TransactionSelectionService transactionSelectionService,
+      final ProtocolSchedule schedule,
+      final Optional<BlockAccessList.BlockAccessListBuilder> maybeBalBuilder,
+      final List<Transaction> inclusionListTransactions) {
     final ProtocolSpec protocolSpec = schedule.getByBlockHeader(blockchain.getChainHeadHeader());
     final var selectorsStateManager = new SelectorsStateManager();
     return new BlockTransactionSelector(
@@ -281,7 +313,7 @@ class AmsterdamBalBlockTransactionSelectorTest {
         ethScheduler,
         selectorsStateManager,
         maybeBalBuilder,
-        List.of());
+        inclusionListTransactions);
   }
 
   private Transaction createTransaction(
@@ -365,6 +397,147 @@ class AmsterdamBalBlockTransactionSelectorTest {
     final BlockAccessList expectedBalOnlyTx1 = expectedBuilder.build();
     assertThat(BodyValidation.balHash(committedBal))
         .isEqualTo(BodyValidation.balHash(expectedBalOnlyTx1));
+  }
+
+  @Test
+  void inclusionListTransactionNotSelectedWhenBlockAccessListItemBudgetWouldBeExceeded() {
+    final ProtocolSpec chainSpec =
+        spy(protocolSchedule.getByBlockHeader(blockchain.getChainHeadHeader()));
+    final GasCalculator realGasCalculator = chainSpec.getGasCalculator();
+    final GasCalculator gasCalculator = mock(GasCalculator.class, delegatesTo(realGasCalculator));
+    lenient().when(gasCalculator.getBlockAccessListItemCost()).thenReturn(2_000_000L);
+    doReturn(gasCalculator).when(chainSpec).getGasCalculator();
+    final ProtocolSchedule scheduleStub = mock(ProtocolSchedule.class);
+    when(scheduleStub.getByBlockHeader(any())).thenReturn(chainSpec);
+
+    final ProcessableBlockHeader blockHeader = createBlock(6_000_000, Wei.ONE);
+    final BlockAccessList.BlockAccessListBuilder sharedBalBuilder = BlockAccessList.builder();
+    final Transaction tx1 = createTransaction(0, Wei.of(5), 100_000, SENDER1);
+    final Transaction inclusionListTx = createTransaction(0, Wei.of(5), 100_000, SENDER2);
+    final BlockTransactionSelector selector =
+        createBlockSelector(
+            defaultTestMiningConfiguration,
+            transactionProcessor,
+            blockHeader,
+            AddressHelpers.ofValue(1),
+            Wei.ZERO,
+            transactionSelectionService,
+            scheduleStub,
+            Optional.of(sharedBalBuilder),
+            List.of(inclusionListTx));
+
+    final AtomicInteger evaluationOrder = new AtomicInteger();
+    when(transactionProcessor.processTransaction(
+            any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            inv -> {
+              final int txIndex = evaluationOrder.getAndIncrement();
+              return TransactionProcessingResult.successful(
+                  List.of(),
+                  50_000L,
+                  50_000L,
+                  Bytes.EMPTY,
+                  Optional.of(balPartialAddingTwoEip7928Items(txIndex)),
+                  ValidationResult.valid());
+            });
+
+    transactionPool.addRemoteTransactions(List.of(tx1));
+
+    final TransactionSelectionResults results = selector.buildTransactionListForBlock();
+
+    assertThat(results.getSelectedTransactions()).containsExactly(tx1);
+    assertThat(results.getNotSelectedTransactions())
+        .containsExactly(entry(inclusionListTx, BLOCK_ACCESS_LIST_ITEM_BUDGET_EXCEEDED));
+
+    final BlockAccessList committedBal = sharedBalBuilder.build();
+    assertThat(committedBal.eip7928ItemCount()).isEqualTo(2);
+  }
+
+  @Test
+  void strictInclusionListValidatorMarksBalOmittedTransactionUnsatisfied() {
+    final ProtocolSpec chainSpec =
+        spy(protocolSchedule.getByBlockHeader(blockchain.getChainHeadHeader()));
+    final GasCalculator realGasCalculator = chainSpec.getGasCalculator();
+    final GasCalculator gasCalculator = mock(GasCalculator.class, delegatesTo(realGasCalculator));
+    lenient().when(gasCalculator.getBlockAccessListItemCost()).thenReturn(2_000_000L);
+    doReturn(gasCalculator).when(chainSpec).getGasCalculator();
+    final ProtocolSchedule scheduleStub = mock(ProtocolSchedule.class);
+    when(scheduleStub.getByBlockHeader(any())).thenReturn(chainSpec);
+
+    final ProcessableBlockHeader blockHeader = createBlock(6_000_000, Wei.ONE);
+    final var validationHeader =
+        new BlockHeaderTestFixture().gasLimit(blockHeader.getGasLimit()).baseFeePerGas(blockHeader.getBaseFee().orElseThrow()).buildHeader();
+    final BlockAccessList.BlockAccessListBuilder sharedBalBuilder = BlockAccessList.builder();
+    final Transaction tx1 = createTransaction(0, Wei.of(5), 100_000, SENDER1);
+    final Transaction inclusionListTx = createTransaction(0, Wei.of(5), 100_000, SENDER2);
+    final BlockTransactionSelector selector =
+        createBlockSelector(
+            defaultTestMiningConfiguration,
+            transactionProcessor,
+            blockHeader,
+            AddressHelpers.ofValue(1),
+            Wei.ZERO,
+            transactionSelectionService,
+            scheduleStub,
+            Optional.of(sharedBalBuilder),
+            List.of(inclusionListTx));
+
+    final AtomicInteger evaluationOrder = new AtomicInteger();
+    when(transactionProcessor.processTransaction(
+            any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            inv -> {
+              final int txIndex = evaluationOrder.getAndIncrement();
+              return TransactionProcessingResult.successful(
+                  List.of(),
+                  50_000L,
+                  50_000L,
+                  Bytes.EMPTY,
+                  Optional.of(balPartialAddingTwoEip7928Items(txIndex)),
+                  ValidationResult.valid());
+            });
+
+    transactionPool.addRemoteTransactions(List.of(tx1));
+
+    final TransactionSelectionResults results = selector.buildTransactionListForBlock();
+
+    assertThat(results.getSelectedTransactions()).containsExactly(tx1);
+    assertThat(results.getNotSelectedTransactions())
+        .containsExactly(entry(inclusionListTx, BLOCK_ACCESS_LIST_ITEM_BUDGET_EXCEEDED));
+
+    final TransactionValidator transactionValidator = mock(TransactionValidator.class);
+    when(transactionValidator.validate(
+            any(Transaction.class), eq(blockHeader.getBaseFee()), eq(Optional.of(Wei.ZERO)), any(TransactionValidationParams.class)))
+        .thenReturn(ValidationResult.<TransactionInvalidReason>valid());
+    when(transactionValidator.validateForSender(
+            any(Transaction.class), any(), any(TransactionValidationParams.class)))
+        .thenReturn(ValidationResult.<TransactionInvalidReason>valid());
+
+    final InclusionListValidationResult validationResult =
+        new InclusionListValidator()
+            .validate(
+                validationHeader,
+                new BlockProcessingResult(
+                    Optional.of(
+                        new BlockProcessingOutputs(
+                            worldState,
+                            results.getReceipts(),
+                            Optional.empty(),
+                            Optional.of(sharedBalBuilder.build()),
+                            results.getCumulativeRegularGasUsed()))),
+                protocolContext.getWorldStateArchive(),
+                transactionValidator,
+                results.getSelectedTransactions().stream()
+                    .map(tx -> org.hyperledger.besu.ethereum.core.encoding.TransactionEncoder.encodeOpaqueBytes(tx, org.hyperledger.besu.ethereum.core.encoding.EncodingContext.BLOCK_BODY))
+                    .collect(Collectors.toList()),
+                List.of(
+                    org.hyperledger.besu.ethereum.core.encoding.TransactionEncoder.encodeOpaqueBytes(
+                        inclusionListTx,
+                        org.hyperledger.besu.ethereum.core.encoding.EncodingContext.BLOCK_BODY)));
+
+    assertThat(validationResult.getStatus()).isEqualTo(InclusionListValidationResult.Status.UNSATISFIED);
+    assertThat(validationResult.getErrorMessage())
+        .hasValueSatisfying(msg -> assertThat(msg).contains("could have been included"));
   }
 
   @Test

@@ -42,6 +42,7 @@ public class BaseFeePrioritizedTransactions extends AbstractPrioritizedTransacti
 
   private static final Logger LOG = LoggerFactory.getLogger(BaseFeePrioritizedTransactions.class);
   private final SenderBalanceChecker senderBalanceChecker;
+  private final FeeMarket feeMarket;
   private Optional<Wei> nextBlockBaseFee;
 
   public BaseFeePrioritizedTransactions(
@@ -64,6 +65,7 @@ public class BaseFeePrioritizedTransactions extends AbstractPrioritizedTransacti
         transactionReplacementTester,
         blobCache,
         miningConfiguration);
+    this.feeMarket = feeMarket;
     this.nextBlockBaseFee =
         Optional.of(calculateNextBlockBaseFee(feeMarket, chainHeadHeaderSupplier.get()));
     this.senderBalanceChecker = senderBalanceChecker;
@@ -93,13 +95,36 @@ public class BaseFeePrioritizedTransactions extends AbstractPrioritizedTransacti
           header.getHash(),
           lastBlockHeaderSeen.getHash());
 
-      // ToDo: in this case to improve the results we could at least calculate the baseFee based on
-      // this header
-      // and use it to filter out txs not paying enough
+      final Wei requestedNextBlockBaseFee = calculateNextBlockBaseFee(feeMarket, header);
+      return inclusionListTransactionSelector.selectTransactions(
+          header.getHash(),
+          getBySender().stream()
+              .map(
+                  senderTxs ->
+                      filterExecutableForRequestedHeader(
+                          senderTxs, requestedNextBlockBaseFee))
+              .filter(senderTxs -> !senderTxs.isEmpty())
+              .toList(),
+          InclusionListConfiguration.MAX_BYTES_PER_INCLUSION_LIST);
     }
 
     return inclusionListTransactionSelector.selectTransactions(
         header.getHash(), getBySender(), InclusionListConfiguration.MAX_BYTES_PER_INCLUSION_LIST);
+  }
+
+  private List<PendingTransaction> filterExecutableForRequestedHeader(
+      final List<PendingTransaction> senderTxs, final Wei requestedNextBlockBaseFee) {
+    final List<PendingTransaction> executable = new java.util.ArrayList<>();
+    for (PendingTransaction pendingTransaction : senderTxs) {
+      if (pendingTransaction
+          .getTransaction()
+          .getMaxGasPrice()
+          .lessThan(requestedNextBlockBaseFee)) {
+        break;
+      }
+      executable.add(pendingTransaction);
+    }
+    return executable;
   }
 
   /**

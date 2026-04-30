@@ -24,6 +24,7 @@ import static org.mockito.Mockito.when;
 
 import org.hyperledger.besu.crypto.KeyPair;
 import org.hyperledger.besu.datatypes.BlobType;
+import org.hyperledger.besu.datatypes.Hash;
 import org.hyperledger.besu.datatypes.BlobsWithCommitments;
 import org.hyperledger.besu.datatypes.TransactionType;
 import org.hyperledger.besu.datatypes.Wei;
@@ -83,8 +84,13 @@ public class BaseFeePrioritizedTransactionsTest extends AbstractPrioritizedTrans
   }
 
   private BlockHeader mockBlockHeader(final Wei baseFee) {
+    return mockBlockHeader(baseFee, Hash.ZERO);
+  }
+
+  private BlockHeader mockBlockHeader(final Wei baseFee, final Hash hash) {
     final BlockHeader blockHeader = mock(BlockHeader.class);
     when(blockHeader.getBaseFee()).thenReturn(Optional.of(baseFee));
+    when(blockHeader.getHash()).thenReturn(hash);
     return blockHeader;
   }
 
@@ -168,6 +174,34 @@ public class BaseFeePrioritizedTransactionsTest extends AbstractPrioritizedTrans
 
     shouldPrioritizeValueThenTimeAddedToPool(
         lowValueTxs.iterator(), highGasPriceTransaction, firstLowValueTx);
+  }
+
+  @Test
+  public void inclusionListDoesNotReturnTransactionThatIsNotExecutableForRequestedHeader() {
+    final Transaction tx =
+        createTransaction(
+            TransactionType.EIP1559,
+            0,
+            Wei.of(53),
+            Wei.of(5),
+            0,
+            0,
+            BlobType.KZG_PROOF,
+            null,
+            KEYS1);
+
+    assertThat(prioritizeTransaction(tx)).isEqualTo(ADDED);
+
+    final BlockHeader txPoolHeader =
+        mockBlockHeader(Wei.of(48), Hash.fromHexStringLenient("0x01"));
+    final BlockHeader requestedHeader =
+        mockBlockHeader(Wei.of(60), Hash.fromHexStringLenient("0x02"));
+    transactions.lastBlockHeaderSeen = txPoolHeader;
+
+    final List<PendingTransaction> inclusionList = transactions.getInclusionList(requestedHeader);
+
+    assertThat(inclusionList).isEmpty();
+    assertThat(tx.getMaxGasPrice()).isLessThan(requestedHeader.getBaseFee().orElseThrow());
   }
 
   @Test
