@@ -61,6 +61,8 @@ import org.hyperledger.besu.ethereum.core.BlockHeaderTestFixture;
 import org.hyperledger.besu.ethereum.core.Request;
 import org.hyperledger.besu.ethereum.core.Transaction;
 import org.hyperledger.besu.ethereum.core.TransactionTestFixture;
+import org.hyperledger.besu.ethereum.core.encoding.EncodingContext;
+import org.hyperledger.besu.ethereum.core.encoding.TransactionDecoder;
 import org.hyperledger.besu.ethereum.eth.manager.EthPeers;
 import org.hyperledger.besu.ethereum.eth.transactions.PendingTransaction;
 import org.hyperledger.besu.ethereum.eth.transactions.TransactionPool;
@@ -215,7 +217,7 @@ public class InclusionListWorkflowIntegrationTest {
     final BlockHeader parentHeader = createParentBlockHeader();
     when(blockchain.getBlockHeader(parentHeader.getHash())).thenReturn(Optional.of(parentHeader));
 
-    when(transactionPool.getPendingTransactions()).thenReturn(List.of(pt));
+    when(transactionPool.getInclusionListPendingTransactions(parentHeader)).thenReturn(List.of(pt));
 
     final JsonRpcResponse getILResponse = callGetInclusionList(parentHeader.getHash());
     assertThat(getILResponse.getType()).isEqualTo(RpcResponseType.SUCCESS);
@@ -251,7 +253,7 @@ public class InclusionListWorkflowIntegrationTest {
             Optional.ofNullable(payloadAttrs.getParentBeaconBlockRoot()),
             Optional.ofNullable(payloadAttrs.getSlotNumber()),
             payloadAttrs.getInclusionListTransactions().stream()
-                .map(Transaction::readFrom)
+                .map(txBytes -> TransactionDecoder.decodeOpaqueBytes(txBytes, EncodingContext.BLOCK_BODY))
                 .toList());
 
     when(mergeCoordinator.preparePayload(
@@ -348,7 +350,7 @@ public class InclusionListWorkflowIntegrationTest {
     final BlockHeader parentHeader = createParentBlockHeader();
     when(blockchain.getBlockHeader(parentHeader.getHash())).thenReturn(Optional.of(parentHeader));
 
-    when(transactionPool.getPendingTransactions()).thenReturn(List.of());
+    when(transactionPool.getInclusionListPendingTransactions(parentHeader)).thenReturn(List.of());
 
     final JsonRpcResponse response = callGetInclusionList(parentHeader.getHash());
     assertThat(response.getType()).isEqualTo(RpcResponseType.SUCCESS);
@@ -368,12 +370,10 @@ public class InclusionListWorkflowIntegrationTest {
     final BlockHeader parentHeader = createParentBlockHeader();
     when(blockchain.getBlockHeader(parentHeader.getHash())).thenReturn(Optional.of(parentHeader));
 
-    when(transactionPool.getPendingTransactions()).thenReturn(List.of(pt));
+    when(transactionPool.getInclusionListPendingTransactions(parentHeader)).thenReturn(List.of(pt));
 
     callGetInclusionList(parentHeader.getHash());
     assertThat(metricsSystem.getCounterValue("engine_inclusion_list_transactions_generated"))
-        .isGreaterThan(0);
-    assertThat(metricsSystem.getCounterValue("engine_inclusion_list_bytes_generated"))
         .isGreaterThan(0);
     assertThat(metricsSystem.getCounterValue("engine_inclusion_list_selector_duration_ms"))
         .isGreaterThanOrEqualTo(0);

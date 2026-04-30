@@ -44,6 +44,7 @@ import org.hyperledger.besu.ethereum.core.BlockHeader;
 import org.hyperledger.besu.ethereum.core.Transaction;
 import org.hyperledger.besu.ethereum.core.Withdrawal;
 import org.hyperledger.besu.ethereum.core.encoding.EncodingContext;
+import org.hyperledger.besu.ethereum.core.encoding.TransactionDecoder;
 import org.hyperledger.besu.ethereum.mainnet.ProtocolSchedule;
 import org.hyperledger.besu.ethereum.mainnet.ValidationResult;
 import org.hyperledger.besu.ethereum.rlp.RLP;
@@ -481,7 +482,7 @@ public abstract class AbstractEngineForkchoiceUpdatedV4 extends ExecutionEngineJ
     final List<Transaction> decoded = new ArrayList<>(rawTransactions.size());
     for (final Bytes txBytes : rawTransactions) {
       try {
-        decoded.add(Transaction.readFrom(RLP.input(txBytes), EncodingContext.BLOCK_BODY));
+        decoded.add(TransactionDecoder.decodeOpaqueBytes(txBytes, EncodingContext.BLOCK_BODY));
       } catch (final IllegalArgumentException e) {
         throw new IllegalArgumentException("Invalid inclusion list transaction format", e);
       }

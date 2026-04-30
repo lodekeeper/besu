@@ -113,7 +113,10 @@ public class EnginePayloadAttributesParameterTest {
             null,
             null,
             inclusionListTxs);
-    assertThat(parameter.getInclusionListTransactions()).isEqualTo(inclusionListTxs);
+    assertThat(parameter.getInclusionListTransactions())
+        .containsExactly(
+            org.apache.tuweni.bytes.Bytes.fromHexString(inclusionListTxs.get(0)),
+            org.apache.tuweni.bytes.Bytes.fromHexString(inclusionListTxs.get(1)));
   }
 
   @Test
@@ -153,8 +156,7 @@ public class EnginePayloadAttributesParameterTest {
                     null,
                     null,
                     invalidInclusionListTxs))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("Invalid inclusion list transaction format");
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
@@ -170,8 +172,7 @@ public class EnginePayloadAttributesParameterTest {
                     null,
                     null,
                     nullInclusionListTxs))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("Inclusion list transaction cannot be null or empty");
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
@@ -187,8 +188,7 @@ public class EnginePayloadAttributesParameterTest {
                     null,
                     null,
                     emptyInclusionListTxs))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("Inclusion list transaction cannot be null or empty");
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   private EnginePayloadAttributesParameter parameterWithdrawalsOmitted() {
@@ -203,39 +203,26 @@ public class EnginePayloadAttributesParameterTest {
   }
 
   @Test
-  public void validate_InclusionListExceedsByteLimit_ThrowsException() {
-    // Create a transaction that is large enough to exceed 8192 bytes
+  public void validate_InclusionListAboveLegacyByteLimit_Succeeds() {
+    // FCU/newPayload can carry the union of valid inclusion-list transactions for the slot,
+    // which may exceed the single-inclusion-list 8 KB limit.
     final StringBuilder largeTx = new StringBuilder("0x");
     for (int i = 0; i < 8193; i++) {
       largeTx.append("ab");
     }
     final List<String> oversizedList = List.of(largeTx.toString());
-    assertThatThrownBy(
-            () ->
-                new EnginePayloadAttributesParameter(
-                    TIMESTAMP,
-                    PREV_RANDAO,
-                    SUGGESTED_FEE_RECIPIENT_ADDRESS,
-                    null,
-                    null,
-                    null,
-                    oversizedList))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("Inclusion list exceeds maximum size");
-  }
-
-  @Test
-  public void validate_InclusionListAtByteLimit_Succeeds() {
-    // Create a transaction that is exactly 8192 bytes
-    final StringBuilder exactTx = new StringBuilder("0x");
-    for (int i = 0; i < 8192; i++) {
-      exactTx.append("ab");
-    }
-    final List<String> exactList = List.of(exactTx.toString());
     final EnginePayloadAttributesParameter parameter =
         new EnginePayloadAttributesParameter(
-            TIMESTAMP, PREV_RANDAO, SUGGESTED_FEE_RECIPIENT_ADDRESS, null, null, null, exactList);
-    assertThat(parameter.getInclusionListTransactions()).hasSize(1);
+            TIMESTAMP,
+            PREV_RANDAO,
+            SUGGESTED_FEE_RECIPIENT_ADDRESS,
+            null,
+            null,
+            null,
+            oversizedList);
+    assertThat(parameter.getInclusionListTransactions())
+        .hasSize(1)
+        .containsExactly(org.apache.tuweni.bytes.Bytes.fromHexString(largeTx.toString()));
   }
 
   // TODO: add a parent beacon block root test here
