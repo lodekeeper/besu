@@ -18,7 +18,6 @@ import static org.hyperledger.besu.ethereum.api.jsonrpc.RpcMethod.ENGINE_EXCHANG
 import static org.hyperledger.besu.ethereum.api.jsonrpc.RpcMethod.ENGINE_PREPARE_PAYLOAD_DEBUG;
 
 import org.hyperledger.besu.ethereum.ProtocolContext;
-import org.hyperledger.besu.ethereum.api.jsonrpc.RpcMethod;
 import org.hyperledger.besu.ethereum.api.jsonrpc.internal.JsonRpcRequestContext;
 import org.hyperledger.besu.ethereum.api.jsonrpc.internal.exception.InvalidJsonRpcParameters;
 import org.hyperledger.besu.ethereum.api.jsonrpc.internal.methods.ExecutionEngineJsonRpcMethod;
@@ -28,8 +27,7 @@ import org.hyperledger.besu.ethereum.api.jsonrpc.internal.response.JsonRpcSucces
 import org.hyperledger.besu.ethereum.api.jsonrpc.internal.response.RpcErrorType;
 
 import java.util.List;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
+import java.util.function.Supplier;
 
 import io.vertx.core.Vertx;
 import org.slf4j.Logger;
@@ -38,11 +36,15 @@ import org.slf4j.LoggerFactory;
 public class EngineExchangeCapabilities extends ExecutionEngineJsonRpcMethod {
   private static final Logger LOG = LoggerFactory.getLogger(EngineExchangeCapabilities.class);
 
+  private final Supplier<List<String>> localCapabilitiesSupplier;
+
   public EngineExchangeCapabilities(
       final Vertx vertx,
       final ProtocolContext protocolContext,
-      final EngineCallListener engineCallListener) {
+      final EngineCallListener engineCallListener,
+      final Supplier<List<String>> localCapabilitiesSupplier) {
     super(vertx, protocolContext, engineCallListener);
+    this.localCapabilitiesSupplier = localCapabilitiesSupplier;
   }
 
   @Override
@@ -72,12 +74,11 @@ public class EngineExchangeCapabilities extends ExecutionEngineJsonRpcMethod {
         .log();
 
     final List<String> localCapabilities =
-        Stream.of(RpcMethod.values())
-            .filter(e -> e.getMethodName().startsWith("engine_"))
-            .filter(e -> !e.equals(ENGINE_EXCHANGE_CAPABILITIES))
-            .filter(e -> !e.equals(ENGINE_PREPARE_PAYLOAD_DEBUG))
-            .map(RpcMethod::getMethodName)
-            .collect(Collectors.toList());
+        localCapabilitiesSupplier.get().stream()
+            .filter(name -> name.startsWith("engine_"))
+            .filter(name -> !name.equals(ENGINE_EXCHANGE_CAPABILITIES.getMethodName()))
+            .filter(name -> !name.equals(ENGINE_PREPARE_PAYLOAD_DEBUG.getMethodName()))
+            .toList();
 
     return respondWith(reqId, localCapabilities);
   }

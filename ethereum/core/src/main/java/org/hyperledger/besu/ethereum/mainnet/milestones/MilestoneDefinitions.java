@@ -144,6 +144,12 @@ public class MilestoneDefinitions {
             MainnetHardforkId.AMSTERDAM,
             config.getAmsterdamTime(),
             specFactory::amsterdamDefinition),
+        // No dedicated Bogota spec yet; reuse Amsterdam definition so that
+        // protocolSchedule.milestoneFor(BOGOTA) is present when bogotaTime is set in the chainspec.
+        createTimestampMilestone(
+            MainnetHardforkId.BOGOTA,
+            config.getBogotaTime(),
+            specFactory::amsterdamDefinition),
         createTimestampMilestone(
             MainnetHardforkId.FUTURE_EIPS,
             config.getFutureEipsTime(),
