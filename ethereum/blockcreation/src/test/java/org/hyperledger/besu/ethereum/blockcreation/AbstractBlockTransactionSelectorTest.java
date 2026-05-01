@@ -289,6 +289,66 @@ public abstract class AbstractBlockTransactionSelectorTest {
   }
 
   @Test
+  public void inclusionListTransactionsAreCensoredDuringPoolSelection() {
+    final ProcessableBlockHeader blockHeader = createBlock(500_000);
+    final Address miningBeneficiary = AddressHelpers.ofValue(1);
+    final Transaction inclusionListTransaction =
+        createTransaction(0, Wei.of(7L), 100_000, SENDER1);
+    final Transaction normalTransaction = createTransaction(0, Wei.of(8L), 100_000, SENDER2);
+    final BlockTransactionSelector selector =
+        createBlockSelectorAndSetupTxPool(
+            defaultTestMiningConfiguration,
+            transactionProcessor,
+            blockHeader,
+            miningBeneficiary,
+            Wei.ZERO,
+            transactionSelectionService,
+            List.of(inclusionListTransaction));
+
+    transactionPool.addRemoteTransactions(List.of(inclusionListTransaction, normalTransaction));
+    ensureTransactionIsValid(inclusionListTransaction, 0, 5);
+    ensureTransactionIsValid(normalTransaction, 0, 5);
+
+    final TransactionSelectionResults results = selector.buildTransactionListForBlock();
+
+    assertThat(results.getSelectedTransactions()).containsExactly(normalTransaction);
+    assertThat(results.getNotSelectedTransactions())
+        .containsEntry(
+            inclusionListTransaction,
+            TransactionSelectionResult.invalidTransient("CENSORED_INCLUSION_LIST_TX"));
+  }
+
+  @Test
+  public void inclusionListTransactionsAreCensoredWhenExplicitlyProvided() {
+    final ProcessableBlockHeader blockHeader = createBlock(500_000);
+    final Address miningBeneficiary = AddressHelpers.ofValue(1);
+    final Transaction inclusionListTransaction =
+        createTransaction(0, Wei.of(7L), 100_000, SENDER1);
+    final Transaction normalTransaction = createTransaction(0, Wei.of(8L), 100_000, SENDER2);
+    final BlockTransactionSelector selector =
+        createBlockSelectorAndSetupTxPool(
+            defaultTestMiningConfiguration,
+            transactionProcessor,
+            blockHeader,
+            miningBeneficiary,
+            Wei.ZERO,
+            transactionSelectionService,
+            List.of(inclusionListTransaction));
+
+    ensureTransactionIsValid(inclusionListTransaction, 0, 5);
+    ensureTransactionIsValid(normalTransaction, 0, 5);
+
+    final TransactionSelectionResults results =
+        selector.evaluateTransactions(List.of(inclusionListTransaction, normalTransaction));
+
+    assertThat(results.getSelectedTransactions()).containsExactly(normalTransaction);
+    assertThat(results.getNotSelectedTransactions())
+        .containsEntry(
+            inclusionListTransaction,
+            TransactionSelectionResult.invalidTransient("CENSORED_INCLUSION_LIST_TX"));
+  }
+
+  @Test
   public void validPendingTransactionIsNotIncludedIfSelectionCancelled() {
     final ProcessableBlockHeader blockHeader = createBlock(500_000);
     final Address miningBeneficiary = AddressHelpers.ofValue(1);

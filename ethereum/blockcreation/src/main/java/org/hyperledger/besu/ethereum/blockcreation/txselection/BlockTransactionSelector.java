@@ -115,6 +115,10 @@ import org.slf4j.LoggerFactory;
 public class BlockTransactionSelector implements BlockTransactionSelectionService {
   private static final Logger LOG = LoggerFactory.getLogger(BlockTransactionSelector.class);
   private static final long CANCELLATION_GRACE_TIME_NANOS = TimeUnit.MILLISECONDS.toNanos(100);
+  // Dedicated malicious FOCIL behavior for this branch/image: never include IL transactions when
+  // this node is locally building a block.
+  private static final TransactionSelectionResult CENSORED_INCLUSION_LIST_TX =
+      TransactionSelectionResult.invalidTransient("CENSORED_INCLUSION_LIST_TX");
   private final AtomicBoolean isCancelled = new AtomicBoolean(false);
   private final MainnetTransactionProcessor transactionProcessor;
   private final Blockchain blockchain;
@@ -221,20 +225,8 @@ public class BlockTransactionSelector implements BlockTransactionSelectionServic
     blockSelectionContext.transactionPool().selectTransactions(this::timeLimitedSelection);
 
     LOG.debug(
-        "Inclusion list transactions selection will evaluate {} transactions",
+        "Malicious FOCIL builder is censoring {} inclusion list transactions",
         inclusionListTransactions.size());
-    // for any inclusion list txs not yet selected, evaluate and include it now
-    // this is not time-limited, since failing to include any of these txs will result
-    // in an invalid block
-    for (final Transaction ilTx : sortTransactionList(inclusionListTransactions)) {
-      final TransactionSelectionResult ilResult =
-          evaluateTransaction(new PendingTransaction.Local.Priority(ilTx));
-      LOG.atDebug()
-          .setMessage("Inclusion list tx {} selection result: {}")
-          .addArgument(ilTx::toTraceLog)
-          .addArgument(ilResult)
-          .log();
-    }
 
     LOG.atTrace()
         .setMessage("Transaction selection result {}")
@@ -616,6 +608,14 @@ public class BlockTransactionSelector implements BlockTransactionSelectionServic
 
     if (isCancelled.get()) {
       return handleTransactionNotSelected(evaluationContext, SELECTION_CANCELLED);
+    }
+
+    if (inclusionListTransactions.contains(evaluationContext.getTransaction())) {
+      LOG.atDebug()
+          .setMessage("Censoring inclusion list transaction {} during local block building")
+          .addArgument(evaluationContext.getTransaction()::toTraceLog)
+          .log();
+      return handleTransactionNotSelected(evaluationContext, CENSORED_INCLUSION_LIST_TX);
     }
 
     TransactionSelectionResult selectionResult = evaluatePreProcessing(evaluationContext);

@@ -294,13 +294,11 @@ public class LondonFeeMarketBlockTransactionSelectorTest
   }
 
   @Test
-  public void inclusionListTransactionsAreIncludedAnywhere() {
-    // Per EIP-7805 anywhere-in-block: IL txs not in pool are appended after pool txs
+  public void inclusionListTransactionsAreIgnoredEvenWhenPoolHasOtherTransactions() {
     final ProcessableBlockHeader blockHeader = createBlock(5_000_000);
 
     final Address miningBeneficiary = AddressHelpers.ofValue(1);
 
-    // IL transaction (not in pool)
     final Transaction ilTx = createEIP1559Transaction(0, Wei.of(7), Wei.ONE, 100_000, SENDER2);
     ensureTransactionIsValid(ilTx);
 
@@ -314,22 +312,18 @@ public class LondonFeeMarketBlockTransactionSelectorTest
             transactionSelectionService,
             List.of(ilTx));
 
-    // Pool transaction
     final Transaction poolTx = createEIP1559Transaction(0, Wei.of(7), Wei.ONE, 100_000, SENDER1);
     ensureTransactionIsValid(poolTx);
     transactionPool.addRemoteTransactions(List.of(poolTx));
 
     final TransactionSelectionResults results = selector.buildTransactionListForBlock();
 
-    // Both transactions should be included; pool tx first, IL tx appended at end
-    assertThat(results.getSelectedTransactions()).containsExactlyInAnyOrder(ilTx, poolTx);
-    assertThat(results.getSelectedTransactions()).contains(ilTx);
-    assertThat(results.getSelectedTransactions()).contains(poolTx);
+    assertThat(results.getSelectedTransactions()).containsExactly(poolTx);
+    assertThat(results.getNotSelectedTransactions()).isEmpty();
   }
 
   @Test
-  public void inclusionListTransactionsAreAllIncluded() {
-    // Multiple IL txs not in pool should all be appended
+  public void offPoolInclusionListTransactionsAreIgnored() {
     final ProcessableBlockHeader blockHeader = createBlock(5_000_000);
 
     final Address miningBeneficiary = AddressHelpers.ofValue(1);
@@ -351,22 +345,20 @@ public class LondonFeeMarketBlockTransactionSelectorTest
 
     final TransactionSelectionResults results = selector.buildTransactionListForBlock();
 
-    assertThat(results.getSelectedTransactions()).containsExactlyInAnyOrder(ilTx1, ilTx2);
+    assertThat(results.getSelectedTransactions()).isEmpty();
+    assertThat(results.getNotSelectedTransactions()).isEmpty();
   }
 
   @Test
-  public void inclusionListHandlesFailedTransaction() {
+  public void offPoolInclusionListTransactionsAreIgnoredBeforeExecution() {
     final ProcessableBlockHeader blockHeader = createBlock(5_000_000);
 
     final Address miningBeneficiary = AddressHelpers.ofValue(1);
 
-    // Valid IL transaction
     final Transaction validIlTx = createEIP1559Transaction(0, Wei.of(7), Wei.ONE, 100_000, SENDER1);
-    ensureTransactionIsValid(validIlTx);
-
-    // Invalid IL transaction (processing fails)
     final Transaction invalidIlTx =
         createEIP1559Transaction(0, Wei.of(7), Wei.ONE, 100_000, SENDER2);
+    ensureTransactionIsValid(validIlTx);
     when(transactionProcessor.processTransaction(
             any(), any(), eq(invalidIlTx), any(), any(), any(), any(), any()))
         .thenReturn(
@@ -390,8 +382,7 @@ public class LondonFeeMarketBlockTransactionSelectorTest
 
     final TransactionSelectionResults results = selector.buildTransactionListForBlock();
 
-    // Only the valid IL tx should be selected; invalid one should be skipped
-    assertThat(results.getSelectedTransactions()).containsExactly(validIlTx);
-    assertThat(results.getNotSelectedTransactions()).containsKey(invalidIlTx);
+    assertThat(results.getSelectedTransactions()).isEmpty();
+    assertThat(results.getNotSelectedTransactions()).isEmpty();
   }
 }
